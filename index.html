@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>空間掠食者—獵物模擬器｜波與螺旋</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0b1a12;color:#e6f4ea;line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}h1{font-size:1.55rem;margin:.2em 0}h2{font-size:1.1rem;margin:.2em 0 .5em}
+.sub{color:#a7c4b2}.grid{display:grid;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1.2fr 1fr}.wide{grid-column:1/-1}}
+.card{background:#132a1c;border:1px solid #26513a;border-radius:14px;padding:14px}
+canvas{width:100%;height:auto;display:block;background:#04120a;border-radius:10px;touch-action:none}
+button{font:inherit;background:#15803d;color:#fff;border:0;border-radius:9px;padding:9px 12px;margin:3px;cursor:pointer}button.alt{background:#26513a}button.warn{background:#b45309}button.on{background:#059669;outline:2px solid #a7f3d0}
+label{display:block;margin:9px 0 2px}input[type=range]{width:100%}.val{color:#86efac;font-variant-numeric:tabular-nums}
+.note{color:#a7c4b2;font-size:.92rem}.stat{display:flex;flex-wrap:wrap;gap:8px}.pill{background:#0b1a12;border:1px solid #26513a;border-radius:999px;padding:4px 10px}
+footer{color:#a7c4b2;font-size:.88rem;border-top:1px solid #26513a}code{color:#bbf7d0}ul{margin:.3em 0;padding-left:1.2em}
+</style></head><body>
+<header><h1>🐺🐰 空間掠食者—獵物模擬器</h1>
+<p class="sub">獵物繁殖、掠食者捕食、雙方在地景上移動（擴散）。加上空間之後，經典 Lotka–Volterra 的族群振盪會變成行進波與旋轉螺旋：掠食者追著獵物豐盛區跑，獵物在掠食者離開後重新殖民。</p></header>
+<main class="grid">
+<section class="card">
+<h2>地景（綠＝獵物、紅＝掠食者、藍框＝避難所）</h2>
+<canvas id="cv" width="480" height="480" aria-label="掠食者獵物空間分布"></canvas>
+<div><button id="playBtn">⏸ 暫停</button><button id="resetBtn" class="alt">↺ 重置</button>
+<button id="spiralBtn" class="alt">🌀 螺旋初始條件</button></div>
+<label>模擬速度 <span class="val" id="speedVal">1×</span></label>
+<input id="speed" type="range" min="0.25" max="4" step="0.25" value="1">
+<div>
+<button data-brush="prey" class="brushBtn">🐰 放獵物</button>
+<button data-brush="pred" class="brushBtn">🐺 放掠食者</button>
+<button data-brush="refuge" class="brushBtn">🏝 畫避難所</button>
+<button data-brush="eraseRefuge" class="brushBtn alt">擦除避難所</button>
+</div>
+<p class="note">在地景上拖曳塗抹（觸控／滑鼠）。避難所內掠食效率降為 15%：獵物可在其中存活並向外擴散，常能阻止整體滅絕。</p>
+<div class="stat"><span class="pill">時間 <b id="timeV">0</b></span><span class="pill">🐰 獵物總量 <b id="preyV">–</b></span>
+<span class="pill">🐺 掠食者總量 <b id="predV">–</b></span><span class="pill" id="statusV">–</span></div>
+</section>
+
+<section class="card">
+<h2>族群總量（振盪）</h2>
+<canvas id="chartCv" width="520" height="260" aria-label="族群總量圖"></canvas>
+<p class="note">獵物先衝高、掠食者隨後跟上、獵物崩落、掠食者挨餓下降——相位落後的循環是掠食系統的標誌。</p>
+<h2>參數</h2>
+<label>獵物出生率 r <span class="val" id="rVal"></span></label><input id="rIn" type="range" min="0.2" max="2.5" step="0.05">
+<label>掠食者死亡率 m <span class="val" id="mVal"></span></label><input id="mIn" type="range" min="0.1" max="1.5" step="0.05">
+<label>捕食率 a <span class="val" id="aVal"></span></label><input id="aIn" type="range" min="0.2" max="3" step="0.05">
+<label>獵物移動（擴散）D<sub>獵</sub> <span class="val" id="dpVal"></span></label><input id="dpIn" type="range" min="0" max="2" step="0.02">
+<label>掠食者移動（擴散）D<sub>掠</sub> <span class="val" id="dhVal"></span></label><input id="dhIn" type="range" min="0" max="2" step="0.02">
+<p class="note">模型（Rosenzweig–MacArthur 反應—擴散 PDE）：<code>∂P/∂t = rP(1−P/K) − aPH/(1+ahP) + D<sub>獵</sub>∇²P</code>；<code>∂H/∂t = e·aPH/(1+ahP) − mH + D<sub>掠</sub>∇²H</code>，K=4、轉換效率 e=0.6、處理時間 h=0.6（Holling II 型功能反應：獵物太多時掠食者吃的速度飽和，這正是產生極限環振盪的關鍵）。移動太慢→局部滅絕後難以回復；移動太快→空間結構被抹平、回到全域同步振盪甚至崩潰。</p>
+<h2>事件</h2>
+<button id="droughtBtn" class="warn">☀️ 乾旱（獵物銳減）</button>
+<button id="cullBtn" class="warn">🎯 移除掠食者</button>
+<button id="reintroBtn">🐺 重新引入掠食者</button>
+<button id="refugeBtn" class="alt">🏝 預設避難所斑塊</button>
+<ul id="eventLog" class="note"></ul>
+</section>
+
+<section class="card wide"><h2>為什麼空間會救命？</h2>
+<p>在「充分混合」的試管世界裡，掠食者可能把獵物吃到滅絕、然後自己餓死。但在真實地景中，各地族群<b>不同步</b>：某處獵物崩落時，另一處正在繁盛，之後再重新殖民空地。這種空間非同步性（加上避難所）是許多掠食系統長期共存的關鍵——也是自然保護區設計重視「斑塊與廊道」的原因之一。</p>
+<p class="note">簡化說明：本頁用連續密度 PDE（非個體模型）、隨機移動以擴散近似、無年齡／性別結構、無獵物防禦演化、週期邊界；參數為示意值。真實族群還有人口隨機性，小族群可能因隨機波動真正滅絕。</p>
+</section>
+</main>
+<footer>免責聲明：本頁為教育用途的簡化模擬，不代表任何真實物種或生態系，不能用於保育或管理決策。所有計算皆在本機瀏覽器完成，不蒐集資料。</footer>
+<script>
+'use strict';
+const N=72,DT=0.04;
+const DEFAULTS={r:1.4,m:0.5,a:1.4,e:0.6,K:4,h:0.6,Dp:0.3,Dh:0.5};
+function createField(n,mode){
+ n=n||N;const prey=new Float32Array(n*n),pred=new Float32Array(n*n),refuge=new Uint8Array(n*n);
+ const f={n,prey,pred,refuge,t:0,steps:0};
+ if(mode==='spiral')seedSpiral(f);else if(mode!=='empty')seedDefault(f);
+ return f;
+}
+function seedDefault(f,rand){
+ rand=rand||Math.random;const n=f.n;
+ for(let i=0;i<n*n;i++){f.prey[i]=0.9+0.5*rand();f.pred[i]=0.05*rand();}
+ // a few predator foci -> waves emanate
+ [[0.3,0.35],[0.7,0.65],[0.55,0.2]].forEach(([fx,fy])=>addDisc(f,'pred',fx*n,fy*n,4,0.9));
+ return f;
+}
+function seedSpiral(f){
+ const n=f.n,cx=n/2,cy=n/2;
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=y*n+x;
+  const dx=x-cx,dy=y-cy,dist=Math.hypot(dx,dy),ang=Math.atan2(dy,dx);
+  // place each cell on the well-mixed limit cycle, phase winding around centre -> spiral waves
+  const th=ang*2-dist*0.35;
+  f.prey[i]=Math.max(0.05,1.5+1.1*Math.cos(th));
+  f.pred[i]=Math.max(0.02,1.35+0.65*Math.cos(th-1.2));
+ }
+ return f;
+}
+function addDisc(f,kind,cx,cy,r,amount){
+ const n=f.n,arr=kind==='pred'?f.pred:f.prey;
+ for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){if(x*x+y*y>r*r)continue;
+  const i=((Math.round(cy)+y+n)%n)*n+((Math.round(cx)+x+n)%n);
+  arr[i]=Math.max(0,arr[i]+amount);}
+ return f;
+}
+function paintRefuge(f,cx,cy,r,val){
+ const n=f.n;
+ for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){if(x*x+y*y>r*r)continue;
+  f.refuge[((Math.round(cy)+y+n)%n)*n+((Math.round(cx)+x+n)%n)]=val?1:0;}
+ return f;
+}
+function presetRefuges(f){
+ const n=f.n;
+ [[0.22,0.25,7],[0.78,0.3,6],[0.5,0.78,8],[0.15,0.8,5]].forEach(([fx,fy,r])=>paintRefuge(f,fx*n,fy*n,r,1));
+ return f;
+}
+// well-mixed (non-spatial) LV with logistic prey, RK4
+// Rosenzweig-MacArthur: Holling type-II functional response aPH/(1+ahP) (handling time h)
+function predation(P,H,p,aEff){
+ const a=aEff==null?p.a:aEff;
+ return a*P*H/(1+a*p.h*P);
+}
+function lvDerivatives(P,H,p){
+ const pred=predation(P,H,p);
+ return[p.r*P*(1-P/p.K)-pred,p.e*pred-p.m*H];
+}
+function simulateWellMixed(P0,H0,p,T,dt){
+ dt=dt||0.01;let P=P0,H=H0;const hist=[{t:0,P,H}];
+ for(let t=0;t<T-1e-9;t+=dt){
+  const k1=lvDerivatives(P,H,p),k2=lvDerivatives(P+k1[0]*dt/2,H+k1[1]*dt/2,p),
+        k3=lvDerivatives(P+k2[0]*dt/2,H+k2[1]*dt/2,p),k4=lvDerivatives(P+k3[0]*dt,H+k3[1]*dt,p);
+  P=Math.max(0,P+dt*(k1[0]+2*k2[0]+2*k3[0]+k4[0])/6);
+  H=Math.max(0,H+dt*(k1[1]+2*k2[1]+2*k3[1]+k4[1])/6);
+  hist.push({t:t+dt,P,H});
+ }
+ return{P,H,hist};
+}
+function countPeaks(values){
+ let peaks=0;
+ for(let i=1;i<values.length-1;i++)if(values[i]>values[i-1]&&values[i]>=values[i+1])peaks++;
+ return peaks;
+}
+// one PDE step (explicit Euler, periodic), refuge reduces predation
+function stepField(f,p,dt){
+ dt=dt||DT;const n=f.n,P=f.prey,H=f.pred;
+ if(!f._p2||f._p2.length!==n*n){f._p2=new Float32Array(n*n);f._h2=new Float32Array(n*n);}
+ const P2=f._p2,H2=f._h2;
+ for(let y=0;y<n;y++){const ym=((y-1+n)%n)*n,yp=((y+1)%n)*n,yc=y*n;
+  for(let x=0;x<n;x++){const xm=(x-1+n)%n,xp=(x+1)%n,i=yc+x;
+   const lapP=P[yc+xm]+P[yc+xp]+P[ym+x]+P[yp+x]-4*P[i];
+   const lapH=H[yc+xm]+H[yc+xp]+H[ym+x]+H[yp+x]-4*H[i];
+   const pred=predation(P[i],H[i],p,p.a*(f.refuge[i]?0.15:1));
+   const dP=p.r*P[i]*(1-P[i]/p.K)-pred+p.Dp*lapP;
+   const dH=p.e*pred-p.m*H[i]+p.Dh*lapH;
+   P2[i]=Math.max(0,P[i]+dt*dP);H2[i]=Math.max(0,H[i]+dt*dH);
+  }}
+ f.prey=P2;f.pred=H2;f._p2=P;f._h2=H;f.t+=dt;f.steps++;
+ return f;
+}
+function runSteps(f,p,steps,dt){for(let i=0;i<steps;i++)stepField(f,p,dt);return f;}
+function totals(f){
+ let P=0,H=0,ref=0;const m=f.n*f.n;
+ for(let i=0;i<m;i++){P+=f.prey[i];H+=f.pred[i];ref+=f.refuge[i];}
+ return{prey:P,pred:H,preyMean:P/m,predMean:H/m,refugeFrac:ref/m};
+}
+function spatialVariance(f){
+ const t=totals(f);let vp=0,vh=0;const m=f.n*f.n;
+ for(let i=0;i<m;i++){vp+=(f.prey[i]-t.preyMean)**2;vh+=(f.pred[i]-t.predMean)**2;}
+ return{prey:vp/m,pred:vh/m};
+}
+function applyEvent(f,kind,rand){
+ rand=rand||Math.random;
+ if(kind==='drought'){for(let i=0;i<f.prey.length;i++)f.prey[i]*=0.25;}
+ else if(kind==='cull'){f.pred.fill(0);}
+ else if(kind==='reintroduce'){addDisc(f,'pred',f.n*(0.3+0.4*rand()),f.n*(0.3+0.4*rand()),4,0.9);}
+ else if(kind==='refuges'){presetRefuges(f);}
+ return f;
+}
+const state={field:createField(),params:{...DEFAULTS},playing:true,speed:1,brush:'pred',history:[],events:[],wasPredExtinct:false,wasPreyExtinct:false};
+function logEvent(msg){state.events.push({t:state.field.t,msg});if(state.events.length>8)state.events.shift();renderLog();}
+function renderLog(){const el=document.getElementById('eventLog');if(!el)return;
+ el.innerHTML=state.events.slice().reverse().map(e=>'<li>t='+e.t.toFixed(1)+'　'+e.msg+'</li>').join('');}
+function checkExtinction(){
+ const t=totals(state.field);
+ const predGone=t.predMean<0.002,preyGone=t.preyMean<0.002;
+ if(predGone&&!state.wasPredExtinct)logEvent('🐺 掠食者近乎滅絕——獵物將衝向環境容納量。');
+ if(preyGone&&!state.wasPreyExtinct)logEvent('🐰 獵物近乎滅絕——掠食者隨後將挨餓。');
+ if(!predGone&&state.wasPredExtinct&&t.predMean>0.02)logEvent('🐺 掠食者族群回復中。');
+ if(!preyGone&&state.wasPreyExtinct&&t.preyMean>0.02)logEvent('🐰 獵物族群回復中（避難所／殘存個體）。');
+ state.wasPredExtinct=predGone;state.wasPreyExtinct=preyGone;
+}
+function reset(mode){state.field=createField(N,mode);state.history=[];state.wasPredExtinct=false;state.wasPreyExtinct=false;draw();}
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv&&cv.getContext?cv.getContext('2d'):null;
+const chart=$('chartCv'),cctx=chart&&chart.getContext?chart.getContext('2d'):null;
+let img=null,off=null;
+function draw(){
+ if(ctx){
+  const n=state.field.n;
+  if(!off){off=document.createElement('canvas');off.width=n;off.height=n;}
+  const octx=off.getContext?off.getContext('2d'):null;
+  if(octx&&octx.createImageData){
+   if(!img||img.width!==n)img=octx.createImageData(n,n);
+   const{prey,pred,refuge}=state.field;
+   for(let i=0;i<n*n;i++){
+    const g=Math.min(1,prey[i]/3.2),r=Math.min(1,pred[i]/2.2);
+    img.data[i*4]=Math.min(255,20+235*r);
+    img.data[i*4+1]=Math.min(255,35+205*g*(1-r*0.75));
+    img.data[i*4+2]=refuge[i]?190:30+40*g;
+    img.data[i*4+3]=255;
+   }
+   octx.putImageData(img,0,0);
+   ctx.imageSmoothingEnabled=true;ctx.drawImage(off,0,0,cv.width,cv.height);
+  }
+ }
+ drawChart();
+ const t=totals(state.field);
+ $('timeV').textContent=state.field.t.toFixed(1);
+ $('preyV').textContent=Math.round(t.prey);$('predV').textContent=Math.round(t.pred);
+ $('statusV').textContent=t.predMean<0.002?'掠食者滅絕':t.preyMean<0.002?'獵物滅絕':t.refugeFrac>0?'共存中（避難所 '+(t.refugeFrac*100).toFixed(0)+'%）':'共存振盪中';
+}
+function drawChart(){if(!cctx)return;const W=520,H=260,c=cctx;c.clearRect(0,0,W,H);
+ c.strokeStyle='#26513a';c.strokeRect(46,12,W-58,H-44);
+ const h=state.history;if(h.length<2){c.fillStyle='#a7c4b2';c.font='13px system-ui';c.fillText('族群資料累積中…',56,34);return;}
+ const ymax=Math.max(100,...h.map(d=>Math.max(d.prey,d.pred)))*1.1;
+ const t1=h[h.length-1].t,t0=Math.max(0,t1-60);
+ [['prey','#4ade80','🐰 獵物'],['pred','#f87171','🐺 掠食者']].forEach(([key,col,label],idx)=>{
+  c.strokeStyle=col;c.lineWidth=2.2;c.beginPath();let started=false;
+  for(const d of h){if(d.t<t0)continue;const px=46+(W-58)*(d.t-t0)/60,py=12+(H-44)*(1-d[key]/ymax);
+   started?c.lineTo(px,py):c.moveTo(px,py);started=true;}
+  c.stroke();c.fillStyle=col;c.font='13px system-ui';c.fillText(label,56+idx*110,28);});
+ c.fillStyle='#a7c4b2';c.fillText('最近 60 時間單位（總量）',46,H-8);}
+function syncParams(){
+ const p=state.params;
+ $('rIn').value=p.r;$('mIn').value=p.m;$('aIn').value=p.a;$('dpIn').value=p.Dp;$('dhIn').value=p.Dh;
+ $('rVal').textContent=p.r.toFixed(2);$('mVal').textContent=p.m.toFixed(2);$('aVal').textContent=p.a.toFixed(2);
+ $('dpVal').textContent=p.Dp.toFixed(2);$('dhVal').textContent=p.Dh.toFixed(2);
+}
+[['rIn','r'],['mIn','m'],['aIn','a'],['dpIn','Dp'],['dhIn','Dh']].forEach(([id,key])=>{
+ $(id).addEventListener('input',e=>{state.params[key]=+e.target.value;syncParams();});});
+$('playBtn').addEventListener('click',()=>{state.playing=!state.playing;$('playBtn').textContent=state.playing?'⏸ 暫停':'▶ 播放';});
+$('resetBtn').addEventListener('click',()=>{reset();logEvent('↺ 重新開始。');});
+$('spiralBtn').addEventListener('click',()=>{reset('spiral');logEvent('🌀 以螺旋相位初始條件開始。');});
+$('speed').addEventListener('input',e=>{state.speed=+e.target.value;$('speedVal').textContent=state.speed+'×';});
+document.querySelectorAll('.brushBtn').forEach(b=>b.addEventListener('click',()=>{
+ state.brush=b.dataset.brush;
+ document.querySelectorAll('.brushBtn').forEach(x=>x.classList.toggle('on',x===b));}));
+document.querySelector('[data-brush="pred"]').classList.add('on');
+let painting=false;
+function paint(ev){const r=cv.getBoundingClientRect();if(!r.width)return;
+ const gx=(ev.clientX-r.left)/r.width*state.field.n,gy=(ev.clientY-r.top)/r.height*state.field.n;
+ if(state.brush==='prey')addDisc(state.field,'prey',gx,gy,5,1.2);
+ else if(state.brush==='pred')addDisc(state.field,'pred',gx,gy,5,0.9);
+ else if(state.brush==='refuge')paintRefuge(state.field,gx,gy,6,1);
+ else paintRefuge(state.field,gx,gy,6,0);
+ draw();}
+cv.addEventListener('pointerdown',ev=>{painting=true;paint(ev);});
+cv.addEventListener('pointermove',ev=>{if(painting)paint(ev);});
+window.addEventListener('pointerup',()=>painting=false);
+$('droughtBtn').addEventListener('click',()=>{applyEvent(state.field,'drought');logEvent('☀️ 乾旱：獵物只剩 25%。');draw();});
+$('cullBtn').addEventListener('click',()=>{applyEvent(state.field,'cull');logEvent('🎯 掠食者被移除。');draw();});
+$('reintroBtn').addEventListener('click',()=>{applyEvent(state.field,'reintroduce');logEvent('🐺 在一處重新引入掠食者。');draw();});
+$('refugeBtn').addEventListener('click',()=>{applyEvent(state.field,'refuges');logEvent('🏝 已設置避難所斑塊。');draw();});
+let frameCount=0;
+function frame(){requestAnimationFrame(frame);if(!state.playing)return;
+ const steps=Math.max(1,Math.round(6*state.speed));
+ runSteps(state.field,state.params,steps);
+ frameCount++;
+ if(frameCount%3===0){const t=totals(state.field);
+  state.history.push({t:state.field.t,prey:t.prey,pred:t.pred});
+  if(state.history.length>1200)state.history.shift();
+  checkExtinction();}
+ draw();}
+syncParams();logEvent('🌱 初始地景：獵物遍布，掠食者由三處擴散。');draw();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(frame);
+window.__app={N,DT,DEFAULTS,predation,createField,seedDefault,seedSpiral,addDisc,paintRefuge,presetRefuges,lvDerivatives,simulateWellMixed,countPeaks,stepField,runSteps,totals,spatialVariance,applyEvent,reset,state};
+</script></body></html>
