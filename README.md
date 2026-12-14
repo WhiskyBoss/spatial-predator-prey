@@ -1,6 +1,6 @@
 # 空間掠食者—獵物模擬器｜波與螺旋
 
-Live: https://kavalan-whisky.github.io/spatial-predator-prey/
+Live: https://whiskyboss.github.io/spatial-predator-prey/
 
 Spatial predator–prey reaction–diffusion simulator (zh-Hant UI, single-file, no dependencies).
 
